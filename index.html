@@ -337,7 +337,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/fireba
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordResetEmail, signOut } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, collection, doc, setDoc, getDoc, getDocs, onSnapshot, writeBatch, increment, deleteField, FieldPath } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 
-const VERSION = "2.5";
+const VERSION = "2.6";
 
 /* ===== CONFIGURATION FIREBASE (même projet que COURSES : courses-e9163) ===== */
 const firebaseConfig = {
@@ -497,7 +497,7 @@ onAuthStateChanged(auth, (u) => {
       Object.keys(m).forEach((id) => { if (m[id] && typeof m[id].s === "string" && typeof m[id].e === "string") nv[id] = { ...m[id], t: String(m[id].t || "(sans titre)"), id, an: d.id }; });
     });
     EV = nv;
-    if (!snap.metadata.fromCache) { CHARGE = true; clearTimeout(minuteur); }
+    if (!snap.metadata.fromCache) { if (!CHARGE) setTimeout(verifierRappels, 1500); CHARGE = true; clearTimeout(minuteur); }
     etat(snap.metadata.hasPendingWrites ? "Enregistrement…" : snap.metadata.fromCache ? "Hors ligne" : "À jour", snap.metadata.fromCache && !snap.metadata.hasPendingWrites && !CHARGE);
     $("bandeau-vide").hidden = !(CHARGE && !Object.keys(EV).length);
     rendre();
@@ -588,7 +588,7 @@ function decaler(s) {
   rendre();
 }
 $("rech").addEventListener("input", () => { if (!$("rech").value.trim()) ALLER = "mois"; if (VUE !== "liste" && $("rech").value.trim()) { VUE = "liste"; document.querySelectorAll("[data-vue]").forEach((b) => b.classList.toggle("actif", b.dataset.vue === "liste")); } rendre(); });
-$("fab").addEventListener("click", () => formulaire(null, { jour: ymd(new Date()) }));
+$("fab").addEventListener("click", () => formulaire(null, {}));   // aujourd'hui (demain 9 h après 22 h)
 $("imprimer").addEventListener("click", () => {
   ouvrirTiroir(false); if (!["mois", "liste"].includes(VUE)) montrer("mois");
   if (VUE === "mois") { const k = cleMois(REF); document.querySelectorAll(".sem-ligne, .mt-mois").forEach((e) => e.classList.toggle("pas-impr", !e.dataset.mois.split(" ").includes(k))); }   // en Mois, on n'imprime que le mois affiché
@@ -1028,7 +1028,8 @@ function formulaire(x, opts) {
   // valeurs de départ : l'occurrence affichée
   let s, e;
   if (neuf) {
-    const j = opts.jour || ymd(new Date()), h = opts.heure || (j === ymd(new Date()) ? p2(Math.min(22, new Date().getHours() + 1)) + ":00" : "09:00");
+    const tard = !opts.jour && !opts.heure && new Date().getHours() >= 22;   // après 22 h : on propose demain à 9 h
+    const j = opts.jour || ymd(tard ? AJ(new Date(), 1) : new Date()), h = opts.heure || (j === ymd(new Date()) ? p2(Math.min(22, new Date().getHours() + 1)) + ":00" : "09:00");
     s = j + "T" + h; const d = parseLoc(s); e = cleLoc(new Date(d.getTime() + 3600000), false);
   } else { s = x.s; e = x.e; }
   const a0 = neuf ? false : ev.a;
@@ -1126,7 +1127,16 @@ function formulaire(x, opts) {
       appliquer([[ev.id, { ...garde(ev), ...champs, rr: rr || undefined }]]); fermerDlg(); toast("Modification enregistrée."); return;
     }
     const occ = ev.serie ? ev.occ : x.occ, premier = occ === master.s;
+    // répétition telle qu'elle est enregistrée, pour comparer avec celle du formulaire
+    const normRR = (r, d0) => r ? JSON.stringify({ f: r.f, i: r.i || 1, j: r.f === "W" ? (r.j && r.j.length ? r.j : [jsem(d0)]).slice().sort() : null, u: r.u || null, n: r.n || null }) : "";
+    const rrChange = normRR(rr, parseLoc(master.s)) !== normRR(master.rr, parseLoc(master.s));
     choixSerie("Modifier un événement répété", !premier, (choix) => {
+      if (choix === "une" && rrChange && !confirm("Le changement de répétition ne peut pas s'appliquer à un seul événement : il sera ignoré. Les autres changements seront enregistrés pour cet événement seulement. Continuer ?")) return;
+      if (choix !== "une") {
+        const ecartJ = nbJours(parseLoc(occ), parseLoc(ns));
+        const perdus = Object.values(EV).filter((o) => o.serie === master.id && (choix === "toutes" || o.occ >= occ)).length;
+        if (perdus && (!rr || ecartJ !== 0) && !confirm(perdus + (perdus > 1 ? " événements de cette série modifiés à part vont être remplacés" : " événement de cette série modifié à part va être remplacé") + " par la série (leurs changements seront perdus). Continuer ?")) return;
+      }
       const ops = [];
       if (choix === "une") {
         const id = ev.serie ? ev.id : master.id + "__" + chiffres(occ);
@@ -1207,15 +1217,22 @@ let FAITS = {}; try { FAITS = JSON.parse(localStorage.getItem(CLE_RAP) || "{}");
 function verifierRappels() {
   if (!UID || !CHARGE) return;
   const maint = Date.now(), de = new Date(maint - 864e5), a = new Date(maint + 15 * 864e5);
-  const aEnvoyer = [];
+  const aEnvoyer = [], manques = [];
   for (const x of instances(de, a)) {
     for (const m of rappelsDe(x.ev)) {
       const quand = x.d.getTime() - m * 60000, cle = x.id + "|" + x.s + "|" + m;
-      if (quand <= maint && quand > maint - 15 * 60000 && !FAITS[cle]) { FAITS[cle] = maint; aEnvoyer.push(x); }
+      if (quand > maint || FAITS[cle]) continue;
+      FAITS[cle] = maint;
+      if (quand > maint - 15 * 60000) aEnvoyer.push(x);
+      else if (!manques.includes(x)) manques.push(x);   // passé pendant que l'appli était fermée (dernières 24 h)
     }
   }
   Object.keys(FAITS).forEach((k) => { if (FAITS[k] < maint - 3 * 864e5) delete FAITS[k]; });
   try { localStorage.setItem(CLE_RAP, JSON.stringify(FAITS)); } catch (e) { /* sans gravité */ }
+  if (manques.length && !aEnvoyer.length) {
+    const lib = (x) => x.ev.t + " (" + (x.ev.a ? dateCourte(x.d) : (ymd(x.d) === ymd(new Date()) ? "aujourd'hui " : dateCourte(x.d) + " ") + x.s.slice(11)) + ")";
+    toast("🔔 Rappel" + (manques.length > 1 ? "s manqués : " : " manqué : ") + manques.slice(0, 3).map(lib).join(" · ") + (manques.length > 3 ? " · et " + (manques.length - 3) + " autre(s)" : ""), false, true);
+  }
   aEnvoyer.forEach((x) => {
     const quand = x.ev.a ? "le " + dateLongue(x.d) : (ymd(x.d) === ymd(new Date()) ? "aujourd'hui à " : dateCourte(x.d) + " à ") + x.s.slice(11);
     toast("🔔 " + x.ev.t + " — " + quand, false, true);

@@ -7,7 +7,7 @@
     - Bibliothèques Firebase et polices : copie gardée et réutilisée (leurs adresses contiennent la version).
     - Les échanges avec la base de données (Firestore) ne passent pas par ici : Firebase les gère lui-même.
 */
-const CACHE = "monagenda-v1";
+const CACHE = "monagenda-v2";   // changer ce nom efface l'ancienne copie sur le téléphone
 const BASE = ["./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 const FIREBASE = ["firebase-app.js", "firebase-auth.js", "firebase-firestore.js"]
   .map((f) => "https://www.gstatic.com/firebasejs/12.19.0/" + f);
@@ -62,7 +62,11 @@ self.addEventListener("fetch", (e) => {
       if (deja) return deja;
       try {
         const r = await fetch(req);
-        if (r && (r.ok || r.type === "opaque")) c.put(req, r.clone());
+        if (r && (r.ok || r.type === "opaque")) {
+          await c.put(req, r.clone());
+          // nouvelle version de Firebase : on efface les copies des anciennes versions
+          if (bibli) for (const k of await c.keys()) { const u = new URL(k.url); if (u.hostname === "www.gstatic.com" && u.pathname.startsWith("/firebasejs/") && u.pathname.split("/")[2] !== url.pathname.split("/")[2]) await c.delete(k); }
+        }
         return r;
       } catch (err) {
         return Response.error();
