@@ -8,16 +8,14 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Fredoka:wght@500;600&display=swap">
 <style>
 /* Même organisation que COURSES, en bleu */
 :root {
   --bg: #F3F6FB;  --surface: #FFFFFF;  --line: #DFE6F0;  --fg: #1F2733;  --muted: #6E7A8A;
   --bleu: #1A5FB4;  --bleu-soft: #E4EEFB;  --bleu-clair: #A9C4EA;  --tomato: #D9483B;  --field: #FAFCFF;
   --auj: #FFF6D6;
-  --font: "Figtree", "Segoe UI", system-ui, sans-serif;
-  --display: "Fredoka", "Figtree", "Segoe UI", system-ui, sans-serif;
+  --font: system-ui, "Segoe UI", Roboto, sans-serif;   /* polices de l'appareil : aucun contact avec Google */
+  --display: system-ui, "Segoe UI", Roboto, sans-serif;
   color-scheme: light;
 }
 * { box-sizing: border-box; }
@@ -55,6 +53,7 @@ h1::first-letter { text-transform: uppercase; }
 .btn-simple[aria-pressed="true"] .voyant { background: #2EAD4B; box-shadow: 0 0 0 3px rgba(46,173,75,.25), 0 0 8px #2EAD4B; }
 .recherche { flex: 1; min-width: 140px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; font: inherit; color: var(--fg); }
 .recherche:focus { outline: none; border-color: var(--bleu); }
+#zone [tabindex]:focus-visible, .btn:focus-visible, .jour-ligne:focus-visible { outline: 3px solid var(--bleu); outline-offset: 1px; }
 /* mois */
 .cadre-mois { background: var(--surface); border: 1px solid var(--line); border-radius: 0 0 14px 14px; }
 .mois-jn { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); position: sticky; top: calc(var(--haut-entete, 134px) - 4px); z-index: 6; background: var(--surface); border-bottom: 1px solid var(--line); box-shadow: 0 -5px 0 var(--bg); }
@@ -337,7 +336,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/fireba
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordResetEmail, signOut } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, collection, doc, setDoc, getDoc, getDocs, onSnapshot, writeBatch, increment, deleteField, FieldPath } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 
-const VERSION = "2.6";
+const VERSION = "2.7";
 
 /* ===== CONFIGURATION FIREBASE (même projet que COURSES : courses-e9163) ===== */
 const firebaseConfig = {
@@ -598,8 +597,13 @@ $("aller-reprise").addEventListener("click", () => montrer("sauvegarde"));
 
 function rendre() {
   if (!UID || !["mois", "liste"].includes(VUE)) return;
+  // au clavier : retrouver l'élément qui avait le curseur après le nouvel affichage
+  const act = document.activeElement, q = (k, v) => "[" + k + '="' + CSS.escape(v) + '"]';
+  const sel = act && $("zone").contains(act) ? (act.dataset.i ? q("data-i", act.dataset.i) : act.dataset.nj ? q("data-nj", act.dataset.nj) : act.dataset.j ? (act.classList.contains("case") ? ".case" : ".reg") + q("data-j", act.dataset.j) : null) : null;
   if (VUE === "mois") vueMois(); else vueListe();
   $("titre-impr").textContent = $("titre").textContent;
+  rendreAccessible();
+  if (sel) { const x = $("zone").querySelector(sel); if (x) x.focus({ preventScroll: true }); }
 }
 // mélange une couleur avec du blanc (t > 0) ou du noir (t < 0)
 function melange(hex, t) {
@@ -706,16 +710,16 @@ window.addEventListener("scroll", () => {
       majTitreListe();
       const bas = document.documentElement.scrollHeight - (window.scrollY + window.innerHeight);
       const larg = () => (PLAGE_L.fin.getFullYear() - PLAGE_L.deb.getFullYear()) * 12 + PLAGE_L.fin.getMonth() - PLAGE_L.deb.getMonth();
-      if (bas < 1200) { PLAGE_L.fin = moisPlus(PLAGE_L.fin, 6); if (larg() > 25) PLAGE_L.deb = moisPlus(PLAGE_L.deb, 6); ALLER = null; vueListe(); }
-      else if (window.scrollY < 600 && PLAGE_L.deb > new Date(2000, 0, 1)) { PLAGE_L.deb = moisPlus(PLAGE_L.deb, -6); if (larg() > 25) PLAGE_L.fin = moisPlus(PLAGE_L.fin, -6); ALLER = null; vueListe(); }
+      if (bas < 1200) { PLAGE_L.fin = moisPlus(PLAGE_L.fin, 6); if (larg() > 25) PLAGE_L.deb = moisPlus(PLAGE_L.deb, 6); ALLER = null; rendre(); }
+      else if (window.scrollY < 600 && PLAGE_L.deb > new Date(2000, 0, 1)) { PLAGE_L.deb = moisPlus(PLAGE_L.deb, -6); if (larg() > 25) PLAGE_L.fin = moisPlus(PLAGE_L.fin, -6); ALLER = null; rendre(); }
       return;
     }
     if (VUE !== "mois" || !PLAGE) return;
     majTitreMois();
     const bas = document.documentElement.scrollHeight - (window.scrollY + window.innerHeight);
     const mois = (d, n) => new Date(d.getFullYear(), d.getMonth() + n, 1), largeur = () => (PLAGE.fin.getFullYear() - PLAGE.deb.getFullYear()) * 12 + PLAGE.fin.getMonth() - PLAGE.deb.getMonth();
-    if (bas < 1200) { PLAGE.fin = mois(PLAGE.fin, 6); if (largeur() > 25) PLAGE.deb = mois(PLAGE.deb, 6); ALLER = null; vueMois(); }
-    else if (window.scrollY < 600 && PLAGE.deb > new Date(2000, 0, 1)) { PLAGE.deb = mois(PLAGE.deb, -6); if (largeur() > 25) PLAGE.fin = mois(PLAGE.fin, -6); ALLER = null; vueMois(); }
+    if (bas < 1200) { PLAGE.fin = mois(PLAGE.fin, 6); if (largeur() > 25) PLAGE.deb = mois(PLAGE.deb, 6); ALLER = null; rendre(); }
+    else if (window.scrollY < 600 && PLAGE.deb > new Date(2000, 0, 1)) { PLAGE.deb = mois(PLAGE.deb, -6); if (largeur() > 25) PLAGE.fin = mois(PLAGE.fin, -6); ALLER = null; rendre(); }
   });
 }, { passive: true });
 // [bande, fond du mois, texte de la bande] : une teinte par mois, de janvier à décembre
@@ -885,6 +889,29 @@ let minuteurTaille = null;
 window.addEventListener("resize", () => { clearTimeout(minuteurTaille); minuteurTaille = setTimeout(() => { if (VUE === "liste") rendre(); }, 200); });
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (VUE === "liste") rendre(); });
 const norm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+function rendreAccessible() {
+  const z = $("zone");
+  z.querySelectorAll("[data-i], [data-nj], .case, .reg[data-j]").forEach((x) => {
+    if (x.hasAttribute("tabindex")) return;
+    x.tabIndex = 0; x.setAttribute("role", "button");
+    const j = x.dataset.j || x.dataset.nj || (x.closest("[data-j]") || {}).dataset?.j, jour = j ? dateLongue(parseLoc(j)) : "";
+    if (x.dataset.i) x.setAttribute("aria-label", ((x.title || x.textContent).trim() || "Événement") + (jour ? ", " + jour : ""));
+    else if (x.dataset.nj) x.setAttribute("aria-label", "Ajouter un événement le " + jour);
+    else if (x.classList.contains("case")) x.setAttribute("aria-label", jour + " : voir la journée");
+    else x.setAttribute("aria-label", jour + " : ajouter un événement à 9 h");
+  });
+}
+let minuteurAcc = null;
+new MutationObserver(() => { clearTimeout(minuteurAcc); minuteurAcc = setTimeout(rendreAccessible, 50); }).observe($("zone"), { childList: true, subtree: true });
+$("zone").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  const t = e.target; if (!t.matches || !t.matches("[data-i], [data-nj], .case, .reg[data-j]")) return;
+  e.preventDefault(); e.stopPropagation();
+  if (t.dataset.i) detail(INST[t.dataset.i]);
+  else if (t.dataset.nj) formulaire(null, { jour: t.dataset.nj });
+  else if (t.classList.contains("case")) ouvrirJour(t.dataset.j);
+  else formulaire(null, { jour: t.dataset.j, heure: "09:00" });
+});
 $("zone").addEventListener("click", (e) => {
   const t = e.target.closest("[data-i]"); if (t) { detail(INST[t.dataset.i]); return; }
   const nj = e.target.closest("[data-nj]"); if (nj) { formulaire(null, { jour: nj.dataset.nj }); return; }
@@ -914,8 +941,26 @@ $("zone").addEventListener("mouseleave", () => { indic.hidden = true; });
 
 /* ---------- fenêtre ---------- */
 let DLG_SALE = false;   // vrai dès qu'on a tapé ou choisi quelque chose dans un formulaire
-function ouvrirDlg(...enfants) { $("dlg").replaceChildren(...enfants.filter((c) => c != null)); $("voile-dlg").hidden = false; }
-function fermerDlg() { $("voile-dlg").hidden = true; $("dlg").replaceChildren(); DLG_SALE = false; }
+let RETOUR_FOCUS = null;   // élément à qui rendre la main à la fermeture de la fenêtre
+const focusables = () => [...$("dlg").querySelectorAll("button, input, select, textarea, [tabindex]")].filter((x) => !x.hidden && !x.disabled && x.offsetParent !== null);
+function ouvrirDlg(...enfants) {
+  if ($("voile-dlg").hidden) RETOUR_FOCUS = document.activeElement;
+  $("dlg").replaceChildren(...enfants.filter((c) => c != null)); $("voile-dlg").hidden = false;
+  const h = $("dlg").querySelector("h2"); if (h) { h.id = "dlg-titre"; $("dlg").setAttribute("aria-labelledby", "dlg-titre"); } else $("dlg").removeAttribute("aria-labelledby");
+  // curseur : premier champ à remplir, sinon le bouton principal (jamais « Supprimer » par défaut)
+  const f = focusables(), cible = f.find((x) => x.matches("input, select, textarea")) || f.find((x) => x.classList.contains("prim")) || f[0];
+  if (cible) cible.focus({ preventScroll: true });
+}
+function fermerDlg() {
+  $("voile-dlg").hidden = true; $("dlg").replaceChildren(); DLG_SALE = false;
+  if (RETOUR_FOCUS && RETOUR_FOCUS.isConnected && RETOUR_FOCUS.focus) RETOUR_FOCUS.focus({ preventScroll: true }); RETOUR_FOCUS = null;
+}
+// Tab reste dans la fenêtre ouverte
+$("dlg").addEventListener("keydown", (e) => {
+  if (e.key !== "Tab") return; const f = focusables(); if (!f.length) return;
+  const i = f.indexOf(document.activeElement);
+  if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
+});
 // clic à côté de la fenêtre ou touche Échap : on demande avant de perdre ce qui a été tapé
 function fermerDlgSiOk() { if (DLG_SALE && !confirm("Abandonner ce que tu as saisi ?")) return; fermerDlg(); }
 const marquerSale = (e) => { if (e.target.closest && e.target.closest(".form")) DLG_SALE = true; };
