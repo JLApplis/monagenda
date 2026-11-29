@@ -337,7 +337,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/fireba
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordResetEmail, signOut } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, collection, doc, setDoc, getDoc, getDocs, onSnapshot, writeBatch, increment, deleteField, FieldPath } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 
-const VERSION = "2.4";
+const VERSION = "2.5";
 
 /* ===== CONFIGURATION FIREBASE (même projet que COURSES : courses-e9163) ===== */
 const firebaseConfig = {
@@ -913,10 +913,16 @@ $("zone").addEventListener("mousemove", (e) => {
 $("zone").addEventListener("mouseleave", () => { indic.hidden = true; });
 
 /* ---------- fenêtre ---------- */
+let DLG_SALE = false;   // vrai dès qu'on a tapé ou choisi quelque chose dans un formulaire
 function ouvrirDlg(...enfants) { $("dlg").replaceChildren(...enfants.filter((c) => c != null)); $("voile-dlg").hidden = false; }
-function fermerDlg() { $("voile-dlg").hidden = true; $("dlg").replaceChildren(); }
-$("voile-dlg").addEventListener("click", (e) => { if (e.target.id === "voile-dlg") fermerDlg(); });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (!$("voile-dlg").hidden) fermerDlg(); else if (!$("tiroir").hidden) ouvrirTiroir(false); } });
+function fermerDlg() { $("voile-dlg").hidden = true; $("dlg").replaceChildren(); DLG_SALE = false; }
+// clic à côté de la fenêtre ou touche Échap : on demande avant de perdre ce qui a été tapé
+function fermerDlgSiOk() { if (DLG_SALE && !confirm("Abandonner ce que tu as saisi ?")) return; fermerDlg(); }
+const marquerSale = (e) => { if (e.target.closest && e.target.closest(".form")) DLG_SALE = true; };
+$("dlg").addEventListener("input", marquerSale); $("dlg").addEventListener("change", marquerSale);
+$("dlg").addEventListener("click", (e) => { if (e.target.closest && e.target.closest(".form button")) DLG_SALE = true; }, true);   // phase de capture : le bouton (couleur, rappel) peut être redessiné juste après
+$("voile-dlg").addEventListener("click", (e) => { if (e.target.id === "voile-dlg") fermerDlgSiOk(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (!$("voile-dlg").hidden) fermerDlgSiOk(); else if (!$("tiroir").hidden) ouvrirTiroir(false); } });
 function el(tag, attrs, ...enf) { const e = document.createElement(tag); Object.entries(attrs || {}).forEach(([k, v]) => { if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else if (v !== false && v != null) e.setAttribute(k, v === true ? "" : v); }); enf.flat().forEach((c) => { if (c != null) e.append(c); }); return e; }
 const texteBrut = (d) => String(d || "").replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|li)>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
 function libRappel(m, a) {
@@ -1134,15 +1140,20 @@ function formulaire(x, opts) {
         const s2 = a ? ymd(nd) : ymd(nd) + "T" + ns.slice(11);
         const e2 = a ? ymd(AJ(nd, durJ)) : cleLoc(new Date(parseLoc(s2).getTime() + durMs), false);
         let rr2 = rr ? { ...rr } : null;
+        // les occurrences supprimées (ex) et modifiées (occ) sont repérées par « date + heure » :
+        // si la série change d'heure ou passe en journée entière, on recale ces repères (même date)
+        const recale = (k) => (a ? k.slice(0, 10) : k.slice(0, 10) + "T" + s2.slice(11, 16));
         if (rr2 && rr2.f === "W" && ecart % 7 && rr && master.rr.f === "W" && JSON.stringify(rr.j) === JSON.stringify(master.rr.j || [jsem(parseLoc(master.s))])) rr2.j = rr2.j.map((j) => (((j + ecart) % 7) + 7) % 7);
         if (choix === "toutes") {
-          ops.push([master.id, { ...garde(master), ...champs, s: s2, e: e2, rr: rr2 || undefined, ex: rr2 && ecart === 0 ? master.ex : undefined }]);
-          if (!rr2 || ecart !== 0) Object.values(EV).filter((o) => o.serie === master.id).forEach((o) => ops.push([o.id, null]));
+          ops.push([master.id, { ...garde(master), ...champs, s: s2, e: e2, rr: rr2 || undefined, ex: rr2 && ecart === 0 && master.ex ? [...new Set(master.ex.map(recale))] : undefined }]);
+          Object.values(EV).filter((o) => o.serie === master.id).forEach((o) => ops.push([o.id, !rr2 || ecart !== 0 ? null : { ...o, occ: recale(o.occ) }]));
         } else {
           ops.push([master.id, { ...master, rr: { ...master.rr, u: ymd(AJ(parseLoc(occ), -1)), n: undefined } }]);
+          // série limitée à N fois : la nouvelle partie ne garde que les occurrences restantes
+          if (rr2 && rr2.n && master.rr.n && rr2.n === master.rr.n) rr2.n = Math.max(1, master.rr.n - occurrences({ ...master, ex: [] }, parseLoc(master.s), parseLoc(occ)).length);
           const nid = nouvelId();
-          ops.push([nid, { ...garde(master), ...champs, s: s2, e: e2, rr: rr2 || undefined, ex: (master.ex || []).filter((k) => k > occ && ecart === 0) }]);
-          Object.values(EV).filter((o) => o.serie === master.id && o.occ >= occ).forEach((o) => ops.push([o.id, ecart === 0 && rr2 ? { ...o, serie: nid } : null]));
+          ops.push([nid, { ...garde(master), ...champs, s: s2, e: e2, rr: rr2 || undefined, ex: [...new Set((master.ex || []).filter((k) => k > occ && ecart === 0).map(recale))] }]);
+          Object.values(EV).filter((o) => o.serie === master.id && o.occ >= occ).forEach((o) => ops.push([o.id, ecart === 0 && rr2 ? { ...o, serie: nid, occ: recale(o.occ) } : null]));
         }
       }
       appliquer(ops); fermerDlg(); toast("Modification enregistrée.");
