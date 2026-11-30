@@ -318,6 +318,12 @@ h1::first-letter { text-transform: uppercase; }
       <div class="confirme" id="rest-confirme" hidden><span id="rest-txt"></span><button class="btn" id="rest-non" type="button">Annuler</button><button class="btn dang" id="rest-oui" type="button">Tout remplacer</button></div>
       <input type="file" id="file-json" accept=".json,application/json" hidden>
     </div>
+    <div class="bloc-s"><h3>➕ Ajouter ou corriger depuis un fichier</h3>
+      <p class="note">Applique un fichier préparé (« MONAGENDA_ajout_… ») : ajoute, modifie ou supprime seulement les événements qu'il cite. Rien d'autre n'est touché. La liste complète s'affiche avant de confirmer. Juste avant, l'état actuel est sauvegardé automatiquement (fichier « MONAGENDA_avant_ajout_… »). Il faut du réseau.</p>
+      <div class="btns"><button class="btn" id="ajout-choisir" type="button">📂 Choisir un fichier…</button></div>
+      <div class="confirme" id="ajout-confirme" hidden style="display:block"><div id="ajout-txt" style="white-space:pre-line;max-height:50vh;overflow:auto;margin-bottom:8px"></div><button class="btn" id="ajout-non" type="button">Annuler</button> <button class="btn prim" id="ajout-oui" type="button">Appliquer</button></div>
+      <input type="file" id="file-ajout" accept=".json,application/json" hidden>
+    </div>
     <div class="sauv-msg" id="sauv-msg" role="status"></div>
   </section>
 </div>
@@ -336,7 +342,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/fireba
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordResetEmail, signOut } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, collection, doc, setDoc, getDoc, getDocs, onSnapshot, writeBatch, increment, deleteField, FieldPath } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 
-const VERSION = "2.7";
+const VERSION = "2.8";
 
 /* ===== CONFIGURATION FIREBASE (même projet que COURSES : courses-e9163) ===== */
 const firebaseConfig = {
@@ -1065,7 +1071,7 @@ function supprimerAvecChoix(x) {
 
 /* ---------- formulaire création / modification ---------- */
 const CHOIX_RAPPEL = [[0, "Au début"], [5, "5 min avant"], [10, "10 min avant"], [15, "15 min avant"], [30, "30 min avant"], [60, "1 h avant"], [120, "2 h avant"], [1440, "1 jour avant"], [2880, "2 jours avant"], [10080, "1 semaine avant"]];
-const CHOIX_RAPPEL_J = [[-480, "Le jour même à 8 h"], [-540, "Le jour même à 9 h"], [900, "La veille à 9 h"], [720, "La veille à 12 h"], [360, "La veille à 18 h"], [2340, "2 jours avant à 9 h"], [9540, "1 semaine avant à 9 h"]];
+const CHOIX_RAPPEL_J = [[-480, "Le jour même à 8 h"], [-540, "Le jour même à 9 h"], [900, "La veille à 9 h"], [720, "La veille à 12 h"], [540, "La veille à 15 h"], [360, "La veille à 18 h"], [2340, "2 jours avant à 9 h"], [9540, "1 semaine avant à 9 h"]];
 function formulaire(x, opts) {
   opts = opts || {};
   const neuf = !x, ev = x ? x.ev : null;
@@ -1442,6 +1448,106 @@ $("rest-oui").addEventListener("click", async () => {
     msgSauv("Restauration faite : " + compter(o) + ". L'état d'avant est dans " + avant.nom + " (" + avant.ou + ").");
     rendreSauvegarde();
   } catch (e) { msgSauv("Restauration interrompue : " + e.message + ". Si une partie a été remplacée, restaure le fichier « MONAGENDA_avant_restauration_… ».", true); }
+  btn.disabled = false;
+});
+
+/* ajout / correction ciblée depuis un fichier préparé (« MONAGENDA_ajout_… ») : ne touche que les événements cités.
+   Format : { application: "MONAGENDA_AJOUT", categories: [{nom, couleur}],
+              ajouter: [données d'événement + catNom], modifier: [{t, s, champs: {… + catNom}}], supprimer: [{t, s}] }
+   Un événement à modifier ou supprimer est retrouvé par son titre exact et sa date de début exacte. */
+function validerAjout(o) {
+  if (!objet(o) || o.application !== "MONAGENDA_AJOUT") throw new Error("ce fichier n'est pas un fichier d'ajout Monagenda");
+  const liste = (x) => (x == null ? [] : Array.isArray(x) ? x : null);
+  const aj = liste(o.ajouter), mo = liste(o.modifier), su = liste(o.supprimer), cats = liste(o.categories);
+  if (!aj || !mo || !su || !cats) throw new Error("fichier mal formé");
+  aj.forEach((d, k) => {
+    if (!objet(d) || typeof d.t !== "string" || !d.t.trim()) throw new Error("ajout n° " + (k + 1) + " sans titre");
+    const ok = d.a ? RE_DATE.test(d.s) && RE_DATE.test(d.e) : RE_DH.test(d.s) && RE_DH.test(d.e);
+    if (!ok) throw new Error("dates incorrectes pour « " + d.t + " »");
+    if (d.rr != null && (!objet(d.rr) || !["D", "W", "M", "Y"].includes(d.rr.f))) throw new Error("répétition incorrecte pour « " + d.t + " »");
+    if (d.rap != null && (!Array.isArray(d.rap) || !d.rap.every(Number.isFinite))) throw new Error("rappels incorrects pour « " + d.t + " »");
+  });
+  mo.forEach((x, k) => { if (!objet(x) || typeof x.t !== "string" || typeof x.s !== "string" || !objet(x.champs)) throw new Error("modification n° " + (k + 1) + " mal formée"); });
+  su.forEach((x, k) => { if (!objet(x) || typeof x.t !== "string" || typeof x.s !== "string") throw new Error("suppression n° " + (k + 1) + " mal formée"); });
+  cats.forEach((c, k) => { if (!objet(c) || typeof c.nom !== "string" || !c.nom.trim()) throw new Error("catégorie n° " + (k + 1) + " mal formée"); });
+  return { aj, mo, su, cats };
+}
+const trouverEv = (t, s) => Object.values(EV).filter((ev) => !ev.serie && ev.t === t && ev.s === s);
+function libDateAjout(d) {
+  const x = parseLoc(d.s);
+  if (d.rr && d.rr.f === "Y") return x.getDate() + " " + MOIS[x.getMonth()] + ", tous les ans";
+  return x.toLocaleDateString("fr-FR");
+}
+function planAjout(o) {
+  const nouvCats = [], ops = [], lignes = [], ignores = [];
+  const idCat = (nom) => {
+    if (!nom) return undefined;
+    const n = nom.trim().toLowerCase();
+    let c = REG.categories.find((x) => (x.nom || "").trim().toLowerCase() === n) || nouvCats.find((x) => x.nom.toLowerCase() === n);
+    if (!c) {
+      const def = o.cats.find((x) => x.nom.trim().toLowerCase() === n) || {};
+      c = { id: "c" + Date.now().toString(36) + nouvCats.length, nom: nom.trim(), couleur: /^#[0-9a-fA-F]{6}$/.test(def.couleur || "") ? def.couleur : "#1A5FB4" };
+      nouvCats.push(c);
+    }
+    return c.id;
+  };
+  o.aj.forEach((d) => {
+    if (trouverEv(d.t, d.s).length) { ignores.push("déjà présent, pas ajouté : " + d.t); return; }
+    const { catNom, ...r } = d;
+    ops.push([nouvelId(), { ...r, cat: idCat(catNom), src: "ajout" }]);
+    lignes.push("➕ " + d.t + " — " + libDateAjout(d));
+  });
+  o.mo.forEach((x) => {
+    const l = trouverEv(x.t, x.s);
+    if (l.length !== 1) { ignores.push((l.length ? "plusieurs événements trouvés" : "introuvable") + ", pas modifié : " + x.t + " (" + x.s + ")"); return; }
+    const { catNom, ...ch } = x.champs, data = { ...l[0], ...ch };
+    if (catNom !== undefined) data.cat = idCat(catNom);
+    delete data.id; delete data.an; delete data.modifieLe;
+    ops.push([l[0].id, data]);
+    lignes.push("✏️ " + x.t + " — devient : " + libDateAjout(data) + (catNom ? ", catégorie « " + catNom + " »" : ""));
+  });
+  o.su.forEach((x) => {
+    const l = trouverEv(x.t, x.s);
+    if (l.length !== 1) { ignores.push((l.length ? "plusieurs événements trouvés" : "introuvable") + ", pas supprimé : " + x.t + " (" + x.s + ")"); return; }
+    ops.push([l[0].id, null]);
+    Object.values(EV).filter((ev) => ev.serie === l[0].id).forEach((ev) => ops.push([ev.id, null]));   // occurrences modifiées de la série
+    lignes.push("🗑️ " + x.t + " (" + parseLoc(x.s).toLocaleDateString("fr-FR") + ")");
+  });
+  return { nouvCats, ops, lignes, ignores };
+}
+let A_AJOUTER = null;
+$("ajout-choisir").addEventListener("click", () => { $("ajout-confirme").hidden = true; A_AJOUTER = null; $("file-ajout").click(); });
+$("file-ajout").addEventListener("change", (e) => {
+  const f = e.target.files && e.target.files[0]; e.target.value = ""; if (!f) return;
+  f.text().then((t) => {
+    let o; try { o = validerAjout(JSON.parse(t)); } catch (err) { msgSauv("Fichier refusé : " + err.message + ".", true); return; }
+    const p = planAjout(o);
+    if (!p.ops.length) { msgSauv("Rien à faire avec « " + f.name + " »." + (p.ignores.length ? " " + p.ignores.join(" ; ") : ""), true); return; }
+    A_AJOUTER = o;
+    $("ajout-txt").textContent = "« " + f.name + " » : " + pl(p.ops.length, "changement") + "\n"
+      + (p.nouvCats.length ? "Nouvelle catégorie : " + p.nouvCats.map((c) => c.nom).join(", ") + "\n" : "")
+      + "\n" + p.lignes.join("\n") + (p.ignores.length ? "\n\nNon traité :\n" + p.ignores.join("\n") : "");
+    $("ajout-confirme").hidden = false; msgSauv("");
+  }).catch(() => msgSauv("Lecture du fichier impossible.", true));
+});
+$("ajout-non").addEventListener("click", () => { $("ajout-confirme").hidden = true; A_AJOUTER = null; });
+$("ajout-oui").addEventListener("click", async () => {
+  const o = A_AJOUTER; if (!o) return;
+  $("ajout-confirme").hidden = true; A_AJOUTER = null;
+  const btn = $("ajout-choisir"); btn.disabled = true;
+  try {
+    msgSauv("Sauvegarde de l'état actuel…");
+    const avant = await sauvegarder(await preparerDossier(), "MONAGENDA_avant_ajout_");
+    const p = planAjout(o);   // recalculé sur l'état le plus récent
+    if (p.nouvCats.length) {
+      const cats = [...REG.categories, ...p.nouvCats];
+      await avecDelai(setDoc(refReg(), { categories: cats }, { merge: true }), 20000, "Enregistrement des catégories");
+      REG.categories = cats; rendreFiltres(); marquerModif(1);
+    }
+    for (let i = 0; i < p.ops.length; i += 100) await appliquer(p.ops.slice(i, i + 100));
+    msgSauv("C'est fait : " + pl(p.ops.length, "changement") + "." + (p.ignores.length ? " Non traité : " + p.ignores.join(" ; ") + "." : "") + " L'état d'avant est dans " + avant.nom + " (" + avant.ou + ").");
+    rendreSauvegarde();
+  } catch (e) { msgSauv("Ajout interrompu : " + e.message + ". Rien n'a été modifié si la sauvegarde n'a pas pu se faire.", true); }
   btn.disabled = false;
 });
 
