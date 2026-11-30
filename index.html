@@ -70,7 +70,7 @@ h1::first-letter { text-transform: uppercase; }
 .ajout-jour { visibility: hidden; width: 20px; height: 20px; line-height: 19px; text-align: center; border-radius: 50%; background: var(--bleu); color: #fff; font-size: 15px; }
 .case:hover .ajout-jour { visibility: visible; }
 @media (hover: none) { .ajout-jour { display: none; } }
-.ev { display: block; font-size: 12px; line-height: 1.35; padding: 1px 4px; margin: 1px 0; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; background: var(--bleu); color: #fff; }
+.ev { display: block; font-size: 12px; line-height: 1.35; padding: 1px 4px; margin: 1px 0; border-radius: 4px; white-space: normal; overflow-wrap: anywhere; hyphens: auto; overflow: hidden; cursor: pointer; background: var(--bleu); color: #fff; }
 .ev:hover { filter: brightness(.94); }
 .plus { font-size: 11px; color: var(--muted); padding-left: 3px; }
 /* liste */
@@ -342,7 +342,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/fireba
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordResetEmail, signOut } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, collection, doc, setDoc, getDoc, getDocs, onSnapshot, writeBatch, increment, deleteField, FieldPath } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 
-const VERSION = "2.8";
+const VERSION = "2.9";
 
 /* ===== CONFIGURATION FIREBASE (même projet que COURSES : courses-e9163) ===== */
 const firebaseConfig = {
@@ -449,6 +449,8 @@ function occurrences(ev, de, a) {
   }
   return res;
 }
+// titre affiché dans les vues : « Anniversaire … » devient « 🎂 … » (le titre enregistré ne change pas)
+const aff = (t) => String(t || "").replace(/^Anniversaire\s+/i, "🎂 ");
 const catDe = (ev) => (REG.categories.find((c) => c.id === ev.cat) || null);
 const couleurDe = (ev) => { const c = catDe(ev); return c ? c.couleur : "#1A5FB4"; };
 const visible = (ev) => !CACHES.has(catDe(ev) ? ev.cat : "");
@@ -622,7 +624,7 @@ function puce(x, jour, pastel) {
   if (pastel) { s.style.background = melange(c, 0.62); s.style.color = melange(c, -0.55); }   // événement terminé
   else { s.style.background = c; s.style.color = texteSur(c); }
   const debutIci = x.s.slice(0, 10) === ymd(jour);
-  s.textContent = (x.ev.a ? "" : (debutIci ? x.s.slice(11) + " " : "… ")) + x.ev.t;
+  s.textContent = (x.ev.a ? "" : (debutIci ? x.s.slice(11) + " " : "… ")) + aff(x.ev.t);
   s.title = x.ev.t; return s;
 }
 let INST = {};   // instances affichées, par clé
@@ -776,19 +778,19 @@ function vueListe() {
     const j0 = jourDe(x.d), dernier = x.ev.a ? AJ(x.f, -1) : (+x.f === +jourDe(x.f) ? AJ(x.f, -1) : jourDe(x.f));
     const n = Math.max(1, nbJours(j0, dernier) + 1), rec = x.ev.rr || x.ev.serie ? " 🔁" : "";
     if (x.ev.a) {
-      if (q || n === 1) { ajout(x.s.slice(0, 10), { x, a: true, lib: x.ev.t + (n > 1 ? " (jusqu'au " + jj(dernier) + ")" : "") + rec, fin: x.f }); return; }
-      for (let k = 0; k < n; k++) { const d = AJ(j0, k); if (d >= jourDe(de) && d < a) ajout(ymd(d), { x, a: true, lib: x.ev.t + " (" + (k + 1) + "/" + n + ")" + rec, fin: x.f }); }
+      if (q || n === 1) { ajout(x.s.slice(0, 10), { x, a: true, lib: aff(x.ev.t) + (n > 1 ? " (jusqu'au " + jj(dernier) + ")" : "") + rec, fin: x.f }); return; }
+      for (let k = 0; k < n; k++) { const d = AJ(j0, k); if (d >= jourDe(de) && d < a) ajout(ymd(d), { x, a: true, lib: aff(x.ev.t) + " (" + (k + 1) + "/" + n + ")" + rec, fin: x.f }); }
       return;
     }
     if (q || n === 1) {
-      const lib = n > 1 ? x.s.slice(11) + " → " + jj(dernier) + " " + x.e.slice(11) + " " + x.ev.t : x.s.slice(11) + " " + x.ev.t;
+      const lib = n > 1 ? x.s.slice(11) + " → " + jj(dernier) + " " + x.e.slice(11) + " " + aff(x.ev.t) : x.s.slice(11) + " " + aff(x.ev.t);
       ajout(x.s.slice(0, 10), { x, a: false, h1: hDe(x.d), h2: n > 1 ? 24 : (hDe(x.f) || 24), lib: lib + rec, fin: x.f });
       return;
     }
     for (let k = 0; k < n; k++) {
       const d = AJ(j0, k); if (d < jourDe(de) || d >= a) continue;
       const h1 = k === 0 ? hDe(x.d) : 0, h2 = k === n - 1 ? (hDe(x.f) || 24) : 24;
-      const lib = k === 0 ? x.s.slice(11) + " " + x.ev.t + " →" : k === n - 1 ? "→ " + (+x.f === +AJ(dernier, 1) ? "minuit" : x.e.slice(11)) + " " + x.ev.t : x.ev.t;
+      const lib = k === 0 ? x.s.slice(11) + " " + aff(x.ev.t) + " →" : k === n - 1 ? "→ " + (+x.f === +AJ(dernier, 1) ? "minuit" : x.e.slice(11)) + " " + aff(x.ev.t) : aff(x.ev.t);
       ajout(ymd(d), { x, a: false, h1, h2, lib: lib + rec, fin: x.f < AJ(d, 1) ? x.f : AJ(d, 1) });
     }
   });
@@ -1025,7 +1027,7 @@ function ouvrirJour(j) {
       const coul = couleurDe(x.ev), pastel = x.f <= maint;
       const h = x.ev.a ? "Journée" : (x.d < d ? "→ " + x.e.slice(11) : x.s.slice(11) + (x.f > AJ(d, 1) ? " →" : " – " + x.e.slice(11)));
       return el("button", { type: "button", class: "jour-ligne", onclick: () => detail(x) }, el("span", { class: "jour-h" }, h),
-        el("b", { class: "etiq", style: "background:" + (pastel ? melange(coul, 0.62) : coul) + ";color:" + (pastel ? melange(coul, -0.55) : texteSur(coul)) }, x.ev.t),
+        el("b", { class: "etiq", style: "background:" + (pastel ? melange(coul, 0.62) : coul) + ";color:" + (pastel ? melange(coul, -0.55) : texteSur(coul)) }, aff(x.ev.t)),
         x.ev.rr || x.ev.serie ? " 🔁" : null);
     })) : el("p", { class: "m" }, "Aucun événement ce jour."),
     el("div", { class: "act" },
