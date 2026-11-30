@@ -132,6 +132,10 @@ h1::first-letter { text-transform: uppercase; }
 .form .date-ligne input[type=time] { width: auto; flex: 0 1 7.5em; min-width: 0; }
 .chk { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-weight: 600; }
 .chk input { width: 18px; height: 18px; }
+.raccourcis { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 4px; }
+.chip-racc { border: 1px solid var(--line); background: var(--surface); border-radius: 16px; padding: 5px 12px; font: 600 14px var(--font); color: var(--fg); cursor: pointer; }
+.chip-racc:hover { filter: brightness(.96); }
+.chip-racc.choisi { border-color: var(--bleu); background: var(--bleu-soft); color: var(--bleu); }
 .jours-sem { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px; }
 .jours-sem label { margin: 0; display: flex; align-items: center; gap: 3px; font-weight: 500; background: #F3F6FB; padding: 4px 8px; border-radius: 8px; }
 .ligne-rr { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
@@ -342,7 +346,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/fireba
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordResetEmail, signOut } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, collection, doc, setDoc, getDoc, getDocs, onSnapshot, writeBatch, increment, deleteField, FieldPath } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 
-const VERSION = "2.9";
+const VERSION = "2.10";
 
 /* ===== CONFIGURATION FIREBASE (même projet que COURSES : courses-e9163) ===== */
 const firebaseConfig = {
@@ -1108,8 +1112,9 @@ function formulaire(x, opts) {
   let CAT = neuf ? "" : (ev.cat && catDe(ev) ? ev.cat : "");
   const nomCat = el("span", { class: "nom-cat" });
   const palette = el("div", { class: "palette", role: "radiogroup", "aria-label": "Catégorie" });
+  let CAT_NOUV = null;   // catégorie à créer à l'enregistrement (raccourcis 🎂 / 🎉)
   function majPalette() {
-    const cats = [{ id: "", nom: "Sans catégorie", couleur: "#1A5FB4" }, ...REG.categories];
+    const cats = [{ id: "", nom: "Sans catégorie", couleur: "#1A5FB4" }, ...REG.categories, ...(CAT_NOUV ? [CAT_NOUV] : [])];
     palette.replaceChildren(...cats.map((c) => {
       const b = el("button", { type: "button", class: "pastille-cat" + (c.id === CAT ? " choisie" : ""), role: "radio", "aria-checked": String(c.id === CAT), title: c.nom || "Sans nom", "aria-label": c.nom || "Sans nom",
         style: "background:" + c.couleur + ";color:" + texteSur(c.couleur), onclick: () => { CAT = c.id; majPalette(); } }, c.id === CAT ? "✓" : "");
@@ -1142,10 +1147,29 @@ function formulaire(x, opts) {
   fDS.addEventListener("change", () => { if (!fDE.value || fDE.value < fDS.value) fDE.value = fDS.value; });
   fHS.addEventListener("change", () => { if (fDE.value === fDS.value && fHE.value <= fHS.value) { const d = parseLoc(fDS.value + "T" + fHS.value); fHE.value = hm(new Date(d.getTime() + 3600000)); } });
 
+  // raccourcis (nouvel événement seulement) : préremplissent un anniversaire ou une fête
+  const RACC = { anniv: { nom: "Anniversaires", couleur: "#D81B60", titre: "Anniversaire ", rap: [540, -540] }, fete: { nom: "Fêtes", couleur: "#00897B", titre: "", rap: [] } };
+  const bAnniv = el("button", { type: "button", class: "chip-racc" }, "🎂 Anniversaire"), bFete = el("button", { type: "button", class: "chip-racc" }, "🎉 Fête");
+  function raccourci(k) {
+    const r = RACC[k], autre = RACC[k === "anniv" ? "fete" : "anniv"];
+    let c = REG.categories.find((x) => (x.nom || "").trim().toLowerCase() === r.nom.toLowerCase());
+    if (!c) { if (!CAT_NOUV || CAT_NOUV.nom !== r.nom) CAT_NOUV = { id: "c" + Date.now().toString(36), nom: r.nom, couleur: r.couleur }; c = CAT_NOUV; }
+    CAT = c.id;
+    const t = fT.value.trim();
+    if (!t || t === autre.titre.trim()) fT.value = r.titre;
+    else if (r.titre && !/^anniversaire\b/i.test(t)) fT.value = r.titre + t;
+    fA.checked = true; fDE.value = fDS.value; fR.value = "Y"; fI.value = 1; fFin.value = "";
+    RAP = r.rap.slice();
+    bAnniv.classList.toggle("choisi", k === "anniv"); bFete.classList.toggle("choisi", k === "fete");
+    majForme(); majRappels(); majPalette();
+    fT.focus(); fT.setSelectionRange(fT.value.length, fT.value.length);
+  }
+  bAnniv.addEventListener("click", () => raccourci("anniv")); bFete.addEventListener("click", () => raccourci("fete"));
   const enr = el("button", { class: "btn prim", type: "button" }, "Enregistrer");
   ouvrirDlg(
     el("h2", null, neuf ? "Nouvel événement" : "Modifier l'événement"),
     el("div", { class: "form" },
+      neuf ? el("div", { class: "raccourcis" }, bAnniv, bFete) : null,
       el("label", { for: "fT" }, "Titre *"), fT,
       el("label", { class: "chk" }, fA, "Journée entière"),
       el("div", { class: "date-ligne" }, el("label", { for: "fDS" }, "Début"), fDS, fHS),
@@ -1172,6 +1196,11 @@ function formulaire(x, opts) {
       if (rr.f === "W") { rr.j = [...joursBox.querySelectorAll("input")].filter((i) => i.checked).map((i) => +i.value); if (!rr.j.length) return ko("Coche au moins un jour de la semaine."); }
       if (fFin.value === "u") { if (!fU.value) return ko("Indique la date de fin de la répétition."); if (fU.value < ds) return ko("La fin de la répétition est avant le début."); rr.u = fU.value; }
       if (fFin.value === "n") rr.n = Math.min(999, Math.max(1, parseInt(fN.value, 10) || 1));
+    }
+    if (CAT_NOUV && CAT === CAT_NOUV.id && !REG.categories.some((c) => c.id === CAT_NOUV.id)) {   // catégorie créée par un raccourci
+      const cats = [...REG.categories, CAT_NOUV];
+      setDoc(refReg(), { categories: cats }, { merge: true }).catch(erreur); marquerModif(1);
+      REG.categories = cats; rendreFiltres();
     }
     const champs = { t, a, s: ns, e: ne, l: fL.value.trim(), d: fD.value.trim(), cat: CAT, rap: RAP === null ? undefined : RAP };
     const garde = (o) => { const r = {}; ["inv", "prov", "src", "gid"].forEach((k) => { if (o && o[k] !== undefined) r[k] = o[k]; }); return r; };
