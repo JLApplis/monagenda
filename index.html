@@ -65,6 +65,8 @@ h1::first-letter { text-transform: uppercase; }
 .mt-mois::first-letter { text-transform: uppercase; }
 .case { min-height: 104px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 3px; overflow: hidden; cursor: pointer; position: relative; }
 .case.auj { background: var(--auj); }
+.num-g { display: inline-flex; align-items: center; gap: 5px; }
+.num-sem { font-size: 10.5px; font-weight: 600; color: var(--muted); background: rgba(31,39,51,.07); border-radius: 6px; padding: 0 5px; }
 .case .num { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 700; margin: 0 2px 3px; }
 .case.auj .num span:first-child { background: var(--bleu); color: #fff; border-radius: 10px; padding: 0 6px; }
 .ajout-jour { visibility: hidden; width: 20px; height: 20px; line-height: 19px; text-align: center; border-radius: 50%; background: var(--bleu); color: #fff; font-size: 15px; }
@@ -346,7 +348,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/fireba
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordResetEmail, signOut } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, collection, doc, setDoc, getDoc, getDocs, onSnapshot, writeBatch, increment, deleteField, FieldPath } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 
-const VERSION = "2.10";
+const VERSION = "2.11";
 
 /* ===== CONFIGURATION FIREBASE (même projet que COURSES : courses-e9163) ===== */
 const firebaseConfig = {
@@ -455,6 +457,8 @@ function occurrences(ev, de, a) {
 }
 // titre affiché dans les vues : « Anniversaire … » devient « 🎂 … » (le titre enregistré ne change pas)
 const aff = (t) => String(t || "").replace(/^Anniversaire\s+/i, "🎂 ");
+// numéro de semaine ISO 8601 (semaine du lundi au dimanche ; la semaine 1 contient le premier jeudi de l'année)
+function semIso(d) { const j = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 3 - (d.getDay() + 6) % 7), j1 = new Date(j.getFullYear(), 0, 4); return 1 + Math.round(((j - j1) / 86400000 - 3 + (j1.getDay() + 6) % 7) / 7); }
 const catDe = (ev) => (REG.categories.find((c) => c.id === ev.cat) || null);
 const couleurDe = (ev) => { const c = catDe(ev); return c ? c.couleur : "#1A5FB4"; };
 const visible = (ev) => !CACHES.has(catDe(ev) ? ev.cat : "");
@@ -676,7 +680,9 @@ function vueMois() {
       const n = document.createElement("div"); n.className = "num";
       const sp = document.createElement("span"); sp.textContent = d.getDate() === 1 ? "1er " + MOIS_C[d.getMonth()] : d.getDate();
       const pl = document.createElement("span"); pl.className = "ajout-jour"; pl.textContent = "+"; pl.dataset.nj = ymd(d); pl.title = "Ajouter un événement ce jour";
-      n.append(sp, pl); c.appendChild(n);
+      if (d.getDay() === 1) { const g = document.createElement("span"); g.className = "num-g"; const sm = document.createElement("small"); sm.className = "num-sem"; sm.textContent = "S" + semIso(d); sm.title = "Semaine " + semIso(d); g.append(sp, sm); n.append(g, pl); }
+      else n.append(sp, pl);
+      c.appendChild(n);
       const ev = parJour[ymd(d)] || [];
       ev.slice(0, max).forEach((x) => c.appendChild(puce(x, d, x.f <= maint)));
       if (ev.length > max) { const p = document.createElement("div"); p.className = "plus"; p.textContent = "+ " + (ev.length - max) + " autre" + (ev.length - max > 1 ? "s" : ""); c.appendChild(p); }
@@ -827,6 +833,7 @@ function vueListe() {
     const jd = document.createElement("div"); jd.className = "jd";
     jd.append(JOURS[jsem(d)] + " " + d.getDate()); if (q) { const sm = document.createElement("small"); sm.textContent = MOIS_C[d.getMonth()] + " " + d.getFullYear(); jd.appendChild(sm); }
     else if (j === aujS) { const sm = document.createElement("small"); sm.textContent = "aujourd'hui"; jd.appendChild(sm); }
+    if (d.getDay() === 1) { const sm = document.createElement("small"); sm.textContent = "semaine " + semIso(d); jd.appendChild(sm); }
     const tl = document.createElement("div"); tl.className = "tl";
     // journées entières : étiquettes au-dessus
     const ja = items.filter((o) => o.a);
