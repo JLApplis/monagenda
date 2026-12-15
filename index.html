@@ -138,6 +138,13 @@ h1::first-letter { text-transform: uppercase; }
 .chip-racc { border: 1px solid var(--line); background: var(--surface); border-radius: 16px; padding: 5px 12px; font: 600 14px var(--font); color: var(--fg); cursor: pointer; }
 .chip-racc:hover { filter: brightness(.96); }
 .chip-racc.choisi { border-color: var(--bleu); background: var(--bleu-soft); color: var(--bleu); }
+.champ-micro { display: flex; gap: 6px; align-items: flex-start; }
+.champ-micro > input, .champ-micro > textarea { flex: 1; min-width: 0; }
+.micro { flex: none; width: 42px; height: 40px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-size: 19px; cursor: pointer; }
+.micro:hover { filter: brightness(.96); }
+.compris { font-size: 13px; color: #1C6B2F; background: #EEF9F1; border-radius: 8px; padding: 5px 9px; margin-top: 4px; }
+.micro.actif { border-color: #C62828; background: #FDECEA; animation: micro-pulse 1s infinite; }
+@keyframes micro-pulse { 50% { box-shadow: 0 0 0 4px rgba(198,40,40,.25); } }
 .jours-sem { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px; }
 .jours-sem label { margin: 0; display: flex; align-items: center; gap: 3px; font-weight: 500; background: #F3F6FB; padding: 4px 8px; border-radius: 8px; }
 .ligne-rr { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
@@ -348,7 +355,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/fireba
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordResetEmail, signOut } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, collection, doc, setDoc, getDoc, getDocs, onSnapshot, writeBatch, increment, deleteField, FieldPath } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 
-const VERSION = "2.11";
+const VERSION = "2.12";
 
 /* ===== CONFIGURATION FIREBASE (même projet que COURSES : courses-e9163) ===== */
 const firebaseConfig = {
@@ -1043,6 +1050,7 @@ function ouvrirJour(j) {
     })) : el("p", { class: "m" }, "Aucun événement ce jour."),
     el("div", { class: "act" },
       el("button", { class: "btn g", type: "button", onclick: fermerDlg }, "Fermer"),
+      el("button", { class: "btn", type: "button", onclick: () => formulaire(null, { jour: j, note: true }) }, "📝 Ajouter une note"),
       el("button", { class: "btn prim", type: "button", onclick: () => formulaire(null, { jour: j }) }, "＋ Ajouter un événement ce jour")));
 }
 
@@ -1082,6 +1090,91 @@ function supprimerAvecChoix(x) {
   });
 }
 
+/* ---------- note dictée : lit le jour et l'heure dans le texte (« demain à 15 h appeler le syndic ») ; le rappel part à cette heure ---------- */
+const NOMS_JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
+const NOMS_MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+function lireNote(texte, maint) {
+  let t = " " + String(texte || "") + " ";
+  const auj = new Date(maint.getFullYear(), maint.getMonth(), maint.getDate());
+  const r = { trouve: false, jour: null, heure: null, motJour: "" };
+  const enlever = (re, f) => { t = t.replace(re, (...m) => { const ok = f(...m); if (ok === false) return m[0]; r.trouve = true; return " "; }); };
+  // 1. jour
+  const fixe = (d, mot) => { if (r.jour || isNaN(d)) return false; r.jour = d; r.motJour = mot || ""; };
+  enlever(/\b(?:le\s+)?(?:(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\s+)?(\d{1,2}|1er|premier)\s+(janvier|f[ée]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[ée]cembre)(?:\s+(\d{4}))?\b/gi, (m, j, mo, an) => {
+    const jj = /^\d+$/.test(j) ? +j : 1, mm = NOMS_MOIS.findIndex((x) => x.normalize("NFD").replace(/[̀-ͯ]/g, "") === mo.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, ""));
+    let d = new Date(an ? +an : auj.getFullYear(), mm, jj); if (d.getDate() !== jj) return false;
+    if (!an && d < auj) d = new Date(auj.getFullYear() + 1, mm, jj);
+    return fixe(d);
+  });
+  enlever(/\b(?:le\s+)?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/g, (m, j, mo, an) => {
+    let a = an ? +an : auj.getFullYear(); if (a < 100) a += 2000;
+    let d = new Date(a, +mo - 1, +j); if (d.getDate() !== +j || d.getMonth() !== +mo - 1) return false;
+    if (!an && d < auj) d = new Date(a + 1, +mo - 1, +j);
+    return fixe(d);
+  });
+  enlever(/\b(?:pour\s+)?apr[èe]s[- ]demain\b/gi, () => fixe(AJ(auj, 2), "après-demain"));
+  enlever(/\b(?:pour\s+)?demain\b/gi, () => fixe(AJ(auj, 1), "demain"));
+  enlever(/\b(?:pour\s+)?aujourd'hui\b/gi, () => fixe(auj, "aujourd'hui"));
+  enlever(/\b(?:(?:ce|le)\s+)?(?:(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche))(?:\s+(\d{1,2}|1er))?(?:\s+prochain)?\b(?!\s*(?:h\b|heures?|:))/gi, (m, nj, num) => {
+    const k = NOMS_JOURS.indexOf(nj.toLowerCase());
+    if (num) {   // « jeudi 18 » : on suit le numéro (le prochain 18) ; le vrai jour s'affiche dans « Compris »
+      const jj = /^\d+$/.test(num) ? +num : 1;
+      for (let i = 0; i < 3; i++) { const d = new Date(auj.getFullYear(), auj.getMonth() + i, jj); if (d.getDate() === jj && d >= auj) return fixe(d); }
+      return false;
+    }
+    let ec = (k - jsem(auj) + 7) % 7; if (ec === 0) ec = 7;
+    return fixe(AJ(auj, ec), nj.toLowerCase());
+  });
+  enlever(/\ble\s+(\d{1,2}|1er|premier)\b(?!\s*(?:h\b|heures?|:|\/|minutes?|mn|min))/gi, (m, j) => {
+    const jj = /^\d+$/.test(j) ? +j : 1; if (jj < 1 || jj > 31) return false;
+    for (let i = 0; i < 3; i++) { const d = new Date(auj.getFullYear(), auj.getMonth() + i, jj); if (d.getDate() === jj && d >= auj) return fixe(d); }
+    return false;
+  });
+  // 2. heure : « 15 h », « 15h30 », « 15 heures 30 », « 9 h et demie », « midi », « 3 h de l'après-midi »
+  const fixeH = (h, mi) => { if (r.heure || h > 23 || mi > 59) return false; r.heure = p2(h) + ":" + p2(mi); };
+  enlever(/(?:(?<=^|\s)(?:à|a|vers|pour)\s+)?\b(\d{1,2})\s*(?:h(?![a-zà-ÿ])|heures?\b|:)(?:\s*(\d{1,2})\b)?(\s+et\s+demie?\b|\s+et\s+quart\b)?(\s+(?:du\s+matin|de\s+l'apr[èe]s[- ]midi|du\s+soir))?/gi, (m, h, mi, s, moment) => {
+    let hh = +h; const mm = mi ? +mi : s ? (/demi/i.test(s) ? 30 : 15) : 0;
+    if (moment && /apr|soir/i.test(moment) && hh < 12) hh += 12;
+    return fixeH(hh, mm);
+  });
+  enlever(/(?:(?<=^|\s)(?:à|a|vers|pour)\s+)?(?<![-\w])midi(\s+et\s+demie?\b|\s+et\s+quart\b|\s*(\d{2})\b)?/gi, (m, s, mi) => fixeH(12, mi ? +mi : s && /demi/i.test(s) ? 30 : s ? 15 : 0));
+  // 3. texte restant : on retire les petits mots laissés au bord
+  t = t.replace(/\s+/g, " ").replace(/\s+([,.;:!?])/g, "$1").trim();
+  const bord = /^(?:note|nouvelle note|et|à|a|le|la|pour|de|avec)(?:\s*[:,]\s*|\s+)/i, fin = /(?:\s*[,.;:–-]|(?:^|\s)(?:et|à|a|le|pour|de|avec|un))\s*$/i;
+  for (let i = 0; i < 6; i++) { const av = t; t = t.replace(bord, "").replace(fin, "").replace(/^[,.;:–-]+\s*/, "").trim(); if (t === av) break; }
+  r.texte = t ? t.charAt(0).toUpperCase() + t.slice(1) : "";
+  return r;
+}
+
+/* ---------- dictée (bouton 🎤) : reconnaissance vocale du navigateur (Chrome, Edge) ; absent ailleurs ---------- */
+const RecoVoix = window.SpeechRecognition || window.webkitSpeechRecognition;
+function avecMicro(champ, apres) {
+  if (!RecoVoix) return champ;   // navigateur sans dictée : le micro du clavier du téléphone reste utilisable
+  let reco = null;
+  const b = el("button", { type: "button", class: "micro", title: "Dicter", "aria-label": "Dicter (appuie, parle, puis attends)" }, "🎤");
+  b.addEventListener("click", () => {
+    if (reco) { reco.stop(); return; }
+    reco = new RecoVoix(); reco.lang = "fr-FR"; reco.interimResults = false; reco.continuous = false; reco.maxAlternatives = 1;
+    reco.onresult = (e) => {
+      if (!champ.isConnected) return;
+      let t = [...e.results].map((r) => r[0].transcript).join(" ").trim(); if (!t) return;
+      const v = champ.value.replace(/\s+$/, "");
+      if (!v) t = t.charAt(0).toUpperCase() + t.slice(1);
+      champ.value = v ? v + " " + t : t; DLG_SALE = true; champ.focus();
+      if (apres) apres();
+    };
+    reco.onerror = (e) => {
+      if (e.error === "not-allowed" || e.error === "service-not-allowed") toast("Micro refusé : autorise le micro pour Monagenda dans le navigateur.", true);
+      else if (e.error === "no-speech") toast("Je n'ai rien entendu, réessaie.");
+      else if (e.error === "network") toast("Dictée impossible sans réseau.", true);
+      else if (e.error !== "aborted") toast("Dictée impossible (" + e.error + ").", true);
+    };
+    reco.onend = () => { reco = null; b.classList.remove("actif"); };
+    try { reco.start(); b.classList.add("actif"); } catch (_) { reco = null; }
+  });
+  return el("div", { class: "champ-micro" }, champ, b);
+}
+
 /* ---------- formulaire création / modification ---------- */
 const CHOIX_RAPPEL = [[0, "Au début"], [5, "5 min avant"], [10, "10 min avant"], [15, "15 min avant"], [30, "30 min avant"], [60, "1 h avant"], [120, "2 h avant"], [1440, "1 jour avant"], [2880, "2 jours avant"], [10080, "1 semaine avant"]];
 const CHOIX_RAPPEL_J = [[-480, "Le jour même à 8 h"], [-540, "Le jour même à 9 h"], [900, "La veille à 9 h"], [720, "La veille à 12 h"], [540, "La veille à 15 h"], [360, "La veille à 18 h"], [2340, "2 jours avant à 9 h"], [9540, "1 semaine avant à 9 h"]];
@@ -1119,7 +1212,7 @@ function formulaire(x, opts) {
   let CAT = neuf ? "" : (ev.cat && catDe(ev) ? ev.cat : "");
   const nomCat = el("span", { class: "nom-cat" });
   const palette = el("div", { class: "palette", role: "radiogroup", "aria-label": "Catégorie" });
-  let CAT_NOUV = null;   // catégorie à créer à l'enregistrement (raccourcis 🎂 / 🎉)
+  let CAT_NOUV = null;   // catégorie à créer à l'enregistrement (raccourcis 🎂 / 🎉 / 📝)
   function majPalette() {
     const cats = [{ id: "", nom: "Sans catégorie", couleur: "#1A5FB4" }, ...REG.categories, ...(CAT_NOUV ? [CAT_NOUV] : [])];
     palette.replaceChildren(...cats.map((c) => {
@@ -1154,30 +1247,55 @@ function formulaire(x, opts) {
   fDS.addEventListener("change", () => { if (!fDE.value || fDE.value < fDS.value) fDE.value = fDS.value; });
   fHS.addEventListener("change", () => { if (fDE.value === fDS.value && fHE.value <= fHS.value) { const d = parseLoc(fDS.value + "T" + fHS.value); fHE.value = hm(new Date(d.getTime() + 3600000)); } });
 
-  // raccourcis (nouvel événement seulement) : préremplissent un anniversaire ou une fête
-  const RACC = { anniv: { nom: "Anniversaires", couleur: "#D81B60", titre: "Anniversaire ", rap: [540, -540] }, fete: { nom: "Fêtes", couleur: "#00897B", titre: "", rap: [] } };
-  const bAnniv = el("button", { type: "button", class: "chip-racc" }, "🎂 Anniversaire"), bFete = el("button", { type: "button", class: "chip-racc" }, "🎉 Fête");
+  // raccourcis (nouvel événement seulement) : préremplissent un anniversaire, une fête ou une note
+  const RACC = { anniv: { nom: "Anniversaires", couleur: "#D81B60", titre: "Anniversaire ", rap: [540, -540], journee: true },
+    fete: { nom: "Fêtes", couleur: "#00897B", titre: "", rap: [], journee: true },
+    note: { nom: "Notes", couleur: "#F9A825", titre: "", rap: [0], journee: false } };   // note : à l'heure choisie, rappel « Au début »
+  const bAnniv = el("button", { type: "button", class: "chip-racc" }, "🎂 Anniversaire"), bFete = el("button", { type: "button", class: "chip-racc" }, "🎉 Fête"), bNote = el("button", { type: "button", class: "chip-racc" }, "📝 Note");
+  const lblT = el("label", { for: "fT" }, "Titre *");
+  let modeNote = false, raccK = "";
+  const compris = el("div", { class: "compris", "aria-live": "polite", hidden: true });
+  // nouvel événement ou note : le jour et l'heure dits dans le titre remplissent les champs
+  // (note : aussi quand le titre est tapé ou dicté au clavier ; événement : seulement après le 🎤, pour ne pas lire « 2/3 » comme une date ;
+  //  jamais en modification ni pour 🎂 / 🎉 qui sont en journée entière)
+  function analyserNote(dicte) {
+    if (!neuf || raccK === "anniv" || raccK === "fete" || !(modeNote || dicte === true)) return;
+    const maint = new Date(), r = lireNote(fT.value, maint);
+    if (!r.jour && !r.heure) return;
+    if (r.texte) fT.value = r.texte;
+    let j = r.jour ? ymd(r.jour) : fDS.value || ymd(maint);
+    if (!r.jour && r.heure && j === ymd(maint) && r.heure <= hm(maint)) j = ymd(AJ(maint, 1));   // heure déjà passée : demain
+    const h = r.heure || fHS.value || "09:00", d = parseLoc(j + "T" + h), fin = new Date(d.getTime() + 3600000);
+    fA.checked = false; fDS.value = j; fHS.value = h; fDE.value = ymd(fin); fHE.value = hm(fin);
+    majForme(); majRappels();
+    compris.textContent = "Compris : " + JOURS_L[jsem(d)] + " " + d.getDate() + " " + MOIS[d.getMonth()] + (d.getFullYear() !== maint.getFullYear() ? " " + d.getFullYear() : "") + " à " + h.replace(":", " h ");
+    compris.hidden = false;
+  }
+  fT.addEventListener("change", analyserNote);
   function raccourci(k) {
-    const r = RACC[k], autre = RACC[k === "anniv" ? "fete" : "anniv"];
+    const r = RACC[k];
     let c = REG.categories.find((x) => (x.nom || "").trim().toLowerCase() === r.nom.toLowerCase());
     if (!c) { if (!CAT_NOUV || CAT_NOUV.nom !== r.nom) CAT_NOUV = { id: "c" + Date.now().toString(36), nom: r.nom, couleur: r.couleur }; c = CAT_NOUV; }
     CAT = c.id;
-    const t = fT.value.trim();
-    if (!t || t === autre.titre.trim()) fT.value = r.titre;
+    const t = fT.value.trim(), titreRacc = Object.values(RACC).some((o) => o.titre && t === o.titre.trim());
+    if (!t || titreRacc) fT.value = r.titre;
     else if (r.titre && !/^anniversaire\b/i.test(t)) fT.value = r.titre + t;
-    fA.checked = true; fDE.value = fDS.value; fR.value = "Y"; fI.value = 1; fFin.value = "";
+    if (r.journee) { fA.checked = true; fDE.value = fDS.value; fR.value = "Y"; fI.value = 1; fFin.value = ""; }
+    else { fA.checked = false; fR.value = ""; }
     RAP = r.rap.slice();
-    bAnniv.classList.toggle("choisi", k === "anniv"); bFete.classList.toggle("choisi", k === "fete");
+    bAnniv.classList.toggle("choisi", k === "anniv"); bFete.classList.toggle("choisi", k === "fete"); bNote.classList.toggle("choisi", k === "note");
+    raccK = k; modeNote = k === "note"; if (!modeNote) compris.hidden = true;
+    lblT.textContent = modeNote ? "Note * (ex. « demain 15 h appeler le syndic »)" : "Titre *";
     majForme(); majRappels(); majPalette();
     fT.focus(); fT.setSelectionRange(fT.value.length, fT.value.length);
   }
-  bAnniv.addEventListener("click", () => raccourci("anniv")); bFete.addEventListener("click", () => raccourci("fete"));
+  bAnniv.addEventListener("click", () => raccourci("anniv")); bFete.addEventListener("click", () => raccourci("fete")); bNote.addEventListener("click", () => raccourci("note"));
   const enr = el("button", { class: "btn prim", type: "button" }, "Enregistrer");
   ouvrirDlg(
     el("h2", null, neuf ? "Nouvel événement" : "Modifier l'événement"),
     el("div", { class: "form" },
-      neuf ? el("div", { class: "raccourcis" }, bAnniv, bFete) : null,
-      el("label", { for: "fT" }, "Titre *"), fT,
+      neuf ? el("div", { class: "raccourcis" }, bAnniv, bFete, bNote) : null,
+      lblT, avecMicro(fT, () => analyserNote(true)), compris,
       el("label", { class: "chk" }, fA, "Journée entière"),
       el("div", { class: "date-ligne" }, el("label", { for: "fDS" }, "Début"), fDS, fHS),
       el("div", { class: "date-ligne" }, el("label", { for: "fDE" }, "Fin"), fDE, fHE),
@@ -1185,9 +1303,10 @@ function formulaire(x, opts) {
       el("label", null, "Couleur / catégorie : ", nomCat), palette,
       el("label", null, "Rappels"), rapBox, fRapAj,
       el("label", { for: "fL" }, "Lieu"), fL,
-      el("label", { for: "fD" }, "Description"), fD, err),
+      el("label", { for: "fD" }, "Description"), avecMicro(fD), err),
     el("div", { class: "act" }, el("button", { class: "btn", type: "button", onclick: fermerDlg }, "Annuler"), enr));
   majForme(); majRappels(); majPalette(); if (neuf) fT.focus();
+  if (neuf && opts.note) raccourci("note");   // « 📝 Ajouter une note » de la fenêtre du jour
 
   enr.addEventListener("click", () => {
     const t = fT.value.trim(), a = fA.checked, ds = fDS.value, de = fDE.value || ds;
